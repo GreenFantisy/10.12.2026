@@ -23,7 +23,11 @@ STUDENTS_FILE = DATA_DIR / "students.json"
 LESSONS_FILE = DATA_DIR / "lessons.json"
 GRADES_FILE = DATA_DIR / "grades.json"
 
-AI_MODEL = "claude-sonnet-5-5"              # модел за ИИ чата (по желание)
+AI_MODELS = {"Gemini": "gemini-2.5-flash",  # модели за ИИ чата (може да се сменят)
+             "Claude": "claude-sonnet-5-5"}
+KEY_NAMES = {"Gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+             "Claude": ["ANTHROPIC_API_KEY"]}
+SYSTEM_PROMPT = "Ти си помощник на учител. Отговаряй на български, кратко и практично."
 
 
 def load(path: Path) -> list:
@@ -200,23 +204,41 @@ def make_quiz(lesson: dict, n: int) -> list:
     return random.sample(pool, min(n, len(pool)))
 
 
-def ai_reply(history: list) -> str:
-    """Чат с Claude. Изисква ANTHROPIC_API_KEY (в secrets.toml или променлива на средата)."""
-    key = st.secrets.get("ANTHROPIC_API_KEY", None) if hasattr(st, "secrets") else None
-    key = key or os.getenv("ANTHROPIC_API_KEY")
-    if not key:
-        return ("⚠️ Няма API ключ. Добавете ANTHROPIC_API_KEY във файла "
-                ".streamlit/secrets.toml, за да включите ИИ асистента.")
+def get_key(provider: str) -> str | None:
+    """Търси ключа в .streamlit/secrets.toml, после в променливите на средата."""
+    for name in KEY_NAMES[provider]:
+        try:
+            value = st.secrets.get(name)
+        except Exception:                   # няма secrets.toml
+            value = None
+        value = value or os.getenv(name)
+        if value:
+            return value
+    return None
+
+
+def ai_reply(provider: str, key: str, history: list) -> str:
+    """Изпраща разговора към избрания ИИ (Gemini или Claude) и връща отговора."""
+    model = AI_MODELS[provider]
     try:
+        if provider == "Gemini":
+            from google import genai
+            from google.genai import types
+            client = genai.Client(api_key=key)
+            # Gemini използва роли "user" и "model" (не "assistant")
+            contents = [{"role": "user" if m["role"] == "user" else "model",
+                         "parts": [{"text": m["content"]}]} for m in history]
+            resp = client.models.generate_content(
+                model=model, contents=contents,
+                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT))
+            return resp.text or "(празен отговор)"
         import anthropic
         client = anthropic.Anthropic(api_key=key)
-        resp = client.messages.create(
-            model=AI_MODEL, max_tokens=1000,
-            system="Ти си помощник на учител. Отговаряй на български, кратко и практично.",
-            messages=history)
+        resp = client.messages.create(model=model, max_tokens=1000,
+                                      system=SYSTEM_PROMPT, messages=history)
         return resp.content[0].text
-    except Exception as e:                  # мрежа, грешен ключ и т.н.
-        return f"⚠️ Грешка при връзката с ИИ: {e}"
+    except Exception as e:                  # мрежа, грешен ключ, лимити и т.н.
+        return f"⚠️ Грешка при връзката с {provider}: {e}"
 
 
 def page_assistant():
@@ -257,15 +279,24 @@ def page_assistant():
                 st.success(f'Днес отговаря: **{pick["name"]}** (№ {pick["number"]})')
 
     with tab4:
+        c1, c2 = st.columns([1, 2])
+        provider = c1.selectbox("ИИ доставчик", list(AI_MODELS))
+        typed_key = c2.text_input(f"{provider} API ключ (по желание – иначе се чете от secrets.toml)",
+                                  type="password")
+        key = typed_key.strip() or get_key(provider)
+        if not key:
+            st.info(f"Няма {provider} API ключ. Въведете го по-горе или го добавете в "
+                    f".streamlit/secrets.toml ({KEY_NAMES[provider][0]}).")
+
         if "messages" not in st.session_state:   # session_state пази данни между презарежданията
             st.session_state.messages = []
         for m in st.session_state.messages:
             st.chat_message(m["role"]).write(m["content"])
-        if prompt := st.chat_input("Попитайте асистента…"):
+        if prompt := st.chat_input("Попитайте асистента…", disabled=not key):
             st.session_state.messages.append({"role": "user", "content": prompt})
             st.chat_message("user").write(prompt)
             with st.spinner("Мисля…"):
-                answer = ai_reply(st.session_state.messages)
+                answer = ai_reply(provider, key, st.session_state.messages)
             st.session_state.messages.append({"role": "assistant", "content": answer})
             st.chat_message("assistant").write(answer)
 
