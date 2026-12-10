@@ -282,14 +282,11 @@ def page_assistant():
                 st.success(f'Днес отговаря: **{pick["name"]}** (№ {pick["number"]})')
 
     with tab4:
-        c1, c2 = st.columns([1, 2])
-        provider = c1.selectbox("ИИ доставчик", list(AI_MODELS))
-        typed_key = c2.text_input(f"{provider} API ключ (по желание – иначе се чете от secrets.toml)",
-                                  type="password")
-        key = typed_key.strip() or get_key(provider)
+        provider = "Gemini"
+        key = get_key(provider)                  # ключът се чете само от secrets / среда
         if not key:
-            st.info(f"Няма {provider} API ключ. Въведете го по-горе или го добавете в "
-                    f".streamlit/secrets.toml ({KEY_NAMES[provider][0]}).")
+            st.info(f"Няма {provider} API ключ. Добавете {KEY_NAMES[provider][0]} в "
+                    f".streamlit/secrets.toml (или в Settings → Secrets в Streamlit Cloud).")
 
         if "messages" not in st.session_state:   # session_state пази данни между презарежданията
             st.session_state.messages = []
