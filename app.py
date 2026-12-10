@@ -222,16 +222,19 @@ def ai_reply(provider: str, key: str, history: list) -> str:
     model = AI_MODELS[provider]
     try:
         if provider == "Gemini":
-            from google import genai
-            from google.genai import types
-            client = genai.Client(api_key=key)
+            # Директно REST извикване – не изисква специална библиотека (requests идва със Streamlit)
+            import requests
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             # Gemini използва роли "user" и "model" (не "assistant")
             contents = [{"role": "user" if m["role"] == "user" else "model",
                          "parts": [{"text": m["content"]}]} for m in history]
-            resp = client.models.generate_content(
-                model=model, contents=contents,
-                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT))
-            return resp.text or "(празен отговор)"
+            body = {"system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                    "contents": contents}
+            r = requests.post(url, json=body, headers={"x-goog-api-key": key}, timeout=60)
+            if r.status_code != 200:
+                return f"⚠️ Gemini върна грешка {r.status_code}: {r.text[:300]}"
+            data = r.json()
+            return data["candidates"][0]["content"]["parts"][0]["text"]
         import anthropic
         client = anthropic.Anthropic(api_key=key)
         resp = client.messages.create(model=model, max_tokens=1000,
