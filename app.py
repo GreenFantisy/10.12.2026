@@ -23,7 +23,7 @@ STUDENTS_FILE = DATA_DIR / "students.json"
 LESSONS_FILE = DATA_DIR / "lessons.json"
 GRADES_FILE = DATA_DIR / "grades.json"
 
-AI_MODELS = {"Gemini": "gemini-2.5-flash",  # модели за ИИ чата (може да се сменят)
+AI_MODELS = {"Gemini": "gemini-3.5-flash-lite",  # модели за ИИ чата (може да се сменят)
              "Claude": "claude-sonnet-5-5"}
 KEY_NAMES = {"Gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
              "Claude": ["ANTHROPIC_API_KEY"]}
